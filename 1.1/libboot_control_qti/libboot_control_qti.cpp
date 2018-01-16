@@ -291,6 +291,7 @@ static int boot_ctl_set_active_slot_for_partitions(vector<string> part_list,
 {
 	char buf[PATH_MAX] = {0};
 	struct gpt_disk *disk = NULL;
+	struct gpt_disk *diskB = NULL;
 	char slotA[MAX_GPT_NAME_SIZE + 1] = {0};
 	char slotB[MAX_GPT_NAME_SIZE + 1] = {0};
 	char active_guid[TYPE_GUID_SIZE + 1] = {0};
@@ -346,6 +347,15 @@ static int boot_ctl_set_active_slot_for_partitions(vector<string> part_list,
 		pentryA_bak = gpt_disk_get_pentry(disk, slotA, SECONDARY_GPT);
 		pentryB = gpt_disk_get_pentry(disk, slotB, PRIMARY_GPT);
 		pentryB_bak = gpt_disk_get_pentry(disk, slotB, SECONDARY_GPT);
+		if (!pentryB || !pentryB_bak) {
+			if (!diskB) {
+				diskB = boot_ctl_get_disk_info(slotB);
+				if (!diskB)
+					goto error;
+			}
+			pentryB = gpt_disk_get_pentry(diskB, slotB, PRIMARY_GPT);
+			pentryB_bak = gpt_disk_get_pentry(diskB, slotB, SECONDARY_GPT);
+		}
 		if ( !pentryA || !pentryA_bak || !pentryB || !pentryB_bak) {
 			//None of these should be NULL since we have already
 			//checked for A & B versions earlier.
@@ -405,6 +415,13 @@ static int boot_ctl_set_active_slot_for_partitions(vector<string> part_list,
 				goto error;
 			}
 		}
+		if (diskB) {
+			if (gpt_disk_update_crc(diskB) != 0) {
+				ALOGE("%s: Failed to update gpt_disk crc for slot B",
+						__func__);
+				goto error;
+			}
+		}
 	}
 	//write updated content to disk
 	if (disk) {
@@ -414,11 +431,20 @@ static int boot_ctl_set_active_slot_for_partitions(vector<string> part_list,
 		}
 		gpt_disk_free(disk);
 	}
+	if (diskB) {
+		if (gpt_disk_commit(diskB)) {
+			ALOGE("Failed to commit diskB entry");
+			goto error;
+		}
+		gpt_disk_free(diskB);
+	}
 	return 0;
 
 error:
 	if (disk)
 		gpt_disk_free(disk);
+	if (diskB)
+		gpt_disk_free(diskB);
 	return -1;
 }
 
